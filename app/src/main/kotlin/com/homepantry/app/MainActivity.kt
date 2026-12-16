@@ -63,6 +63,7 @@ import com.homepantry.app.data.MealEntriesRepository
 import com.homepantry.app.data.MembersRepository
 import com.homepantry.app.data.MenuImportDraftStore
 import com.homepantry.app.data.ReceiptScanDraftStore
+import com.homepantry.app.data.TicketInboxRepository
 import com.homepantry.app.data.receiptScanDraftFile
 import com.homepantry.app.data.CardImportDraftStore
 import com.homepantry.app.data.cardImportDraftFile
@@ -383,7 +384,8 @@ fun ListaDeLaCasaApp(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
                     return ReceiptScanViewModel(
-                        ReceiptScanDraftStore(receiptScanDraftFile(context.applicationContext.filesDir, code))
+                        ReceiptScanDraftStore(receiptScanDraftFile(context.applicationContext.filesDir, code)),
+                        TicketInboxRepository(firestore, code)
                     ) as T
                 }
             }

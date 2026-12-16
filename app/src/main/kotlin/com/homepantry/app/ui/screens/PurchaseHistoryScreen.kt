@@ -84,6 +84,7 @@ import com.homepantry.app.data.purchasesOfStore
 import com.homepantry.app.data.spendByStore
 import com.homepantry.app.data.storeOverview
 import com.homepantry.app.data.storeShares
+import com.homepantry.app.data.totalMismatch
 import com.homepantry.app.data.ticketsByMonth
 import com.homepantry.app.ui.AppViewModel
 import com.homepantry.app.ui.ReceiptScanMessages
@@ -95,6 +96,7 @@ import com.homepantry.app.ui.components.MonthHeader
 import com.homepantry.app.ui.components.SpendHeaderCard
 import com.homepantry.app.ui.components.SpendSectionTitle
 import com.homepantry.app.ui.components.StripedCard
+import com.homepantry.app.ui.components.colorForNewTicket
 import com.homepantry.app.ui.components.colorOf
 import com.homepantry.app.ui.components.euros
 import com.homepantry.app.ui.components.rememberStoreColors
@@ -147,6 +149,8 @@ fun PurchaseHistoryScreen(
     val reviewDraft by scanViewModel.draft.collectAsState()
     val savingTicket by scanViewModel.saving.collectAsState()
     val saveFailed by scanViewModel.saveFailed.collectAsState()
+    val inbox by scanViewModel.inbox.collectAsState()
+    var showInbox by rememberSaveable { mutableStateOf(false) }
     var showScanDialog by remember { mutableStateOf(false) }
     var confirmLeaveWhileReading by remember { mutableStateOf(false) }
 
@@ -241,7 +245,14 @@ fun PurchaseHistoryScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) { Snackbar(it) } }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (inbox.isNotEmpty() && !processingOcr) {
+                TicketInboxBanner(
+                    count = inbox.size,
+                    onClick = { showInbox = true },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
             when {
                 processingOcr -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -288,6 +299,28 @@ fun PurchaseHistoryScreen(
                     Text(stringResource(R.string.purchase_history_scan_dialog_gallery))
                 }
             }
+        )
+    }
+
+    // Al vaciarse se cierra: si no, se abriría sola cuando el NAS dejara el siguiente ticket.
+    LaunchedEffect(inbox.isEmpty()) { if (inbox.isEmpty()) showInbox = false }
+    if (showInbox && inbox.isNotEmpty()) {
+        val storeColors = rememberStoreColors(state.purchaseTickets)
+        TicketInboxSheet(
+            tickets = inbox,
+            colorOf = storeColors::colorForNewTicket,
+            onOpen = { ticket ->
+                showInbox = false
+                val printed = ticket.total
+                val notice = if (printed != null && ticket.totalMismatch()) {
+                    resources.getString(R.string.ticket_inbox_mismatch_notice, euros(printed))
+                } else {
+                    null
+                }
+                scanViewModel.openInboxTicket(context, ticket, notice, state.productAliases)
+            },
+            onDelete = { scanViewModel.removeInboxTicket(it.id) },
+            onDismiss = { showInbox = false }
         )
     }
 

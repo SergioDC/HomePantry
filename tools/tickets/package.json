@@ -1,0 +1,17 @@
+{
+  "name": "homepantry-tickets",
+  "private": true,
+  "description": "Lee con Gemini las fotos de tickets que se dejan en una carpeta compartida del NAS y las deja pendientes de revisar en la app.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.mjs",
+    "test": "node --test \"test/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "firebase-admin": "^14.7.0",
+    "sharp": "^0.35.6"
+  }
+}

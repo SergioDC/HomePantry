@@ -16,7 +16,8 @@ class ReceiptScanDraftTest {
             ReceiptDraftLine("Plátanos", "0,85", Unit.KG.name, "1,70")
         ),
         photoUri = "content://com.homepantry.app.fileprovider/receipts/1.jpg",
-        notice = "Gemini falló: se usó el OCR clásico"
+        notice = "Gemini falló: se usó el OCR clásico",
+        inboxId = "1a2b3c4d5e6f"
     )
 
     @Test fun `el borrador sobrevive a ida y vuelta por json`() =

@@ -371,7 +371,14 @@ fun ReceiptReviewSheet(
         AlertDialog(
             onDismissRequest = { confirmDiscard = false },
             title = { Text(stringResource(R.string.receipt_review_discard_title)) },
-            text = { Text(stringResource(R.string.receipt_review_discard_text)) },
+            text = {
+                Text(
+                    stringResource(
+                        // Los de la carpeta del NAS siguen en la bandeja: solo se pierden las correcciones.
+                        if (edited.inboxId != null) R.string.ticket_inbox_discard_text else R.string.receipt_review_discard_text
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDiscard = false

@@ -210,6 +210,21 @@
         <item quantity="one">Última compra %1$s · %2$d compra</item>
         <item quantity="other">Última compra %1$s · %2$d compras</item>
     </plurals>
+    <!-- Tickets leídos por el NAS de la carpeta compartida -->
+    <plurals name="ticket_inbox_pending">
+        <item quantity="one">%1$d ticket por revisar</item>
+        <item quantity="other">%1$d tickets por revisar</item>
+    </plurals>
+    <string name="ticket_inbox_hint">De la carpeta compartida</string>
+    <string name="ticket_inbox_title">Tickets por revisar</string>
+    <string name="ticket_inbox_no_date">Sin fecha</string>
+    <string name="ticket_inbox_mismatch">No cuadra con el total impreso (%1$s)</string>
+    <string name="ticket_inbox_mismatch_notice">Las líneas leídas no suman el total impreso en el ticket (%1$s). Revisa los precios.</string>
+    <string name="ticket_inbox_delete_cd">Descartar ticket</string>
+    <string name="ticket_inbox_delete_title">¿Descartar este ticket?</string>
+    <string name="ticket_inbox_delete_text">No se guardará en Gastos. La foto seguirá en la carpeta del NAS, en «procesados».</string>
+    <string name="ticket_inbox_delete_confirm">Descartar</string>
+    <string name="ticket_inbox_discard_text">El ticket seguirá en la bandeja, pero se perderá lo que hayas corregido.</string>
     <string name="purchase_history_scan_dialog_title">Escanear ticket</string>
     <string name="purchase_history_scan_dialog_camera">Sacar foto</string>
     <string name="purchase_history_scan_dialog_gallery">Elegir de galería</string>

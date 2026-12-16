@@ -6,6 +6,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.homepantry.app.data.GeminiApiKeyStore
+import com.homepantry.app.data.InboxTicket
 import com.homepantry.app.data.ParsedReceipt
 import com.homepantry.app.data.ReceiptScanDraft
 import com.homepantry.app.data.ReceiptScanDraftStore
@@ -15,15 +16,24 @@ import com.homepantry.app.data.receiptScanDraft
 import com.homepantry.app.data.recognizeReceiptTextLines
 import com.homepantry.app.data.ProductAlias
 import com.homepantry.app.data.recognizeReceiptWithGemini
+import com.homepantry.app.data.TicketInboxRepository
+import com.homepantry.app.data.toParsedReceipt
 import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Espera máxima a la foto de un ticket de la bandeja: sin red, Firestore no llega a contestar. */
+private const val INBOX_PHOTO_TIMEOUT_MS = 10_000L
 
 /** Textos (ya resueltos) de los avisos de la lectura del ticket. */
 data class ReceiptScanMessages(
@@ -40,7 +50,15 @@ data class ReceiptScanMessages(
  * del menú, porque Gemini es lento y de pago.
  */
 @OptIn(FlowPreview::class)
-class ReceiptScanViewModel(private val draftStore: ReceiptScanDraftStore) : ViewModel() {
+class ReceiptScanViewModel(
+    private val draftStore: ReceiptScanDraftStore,
+    private val inboxRepository: TicketInboxRepository
+) : ViewModel() {
+
+    /** Tickets de la carpeta del NAS por revisar. Si falla, Gastos sigue igual, solo sin la bandeja. */
+    val inbox: StateFlow<List<InboxTicket>> = inboxRepository.observeTickets()
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _scanning = MutableStateFlow(false)
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
@@ -130,6 +148,49 @@ class ReceiptScanViewModel(private val draftStore: ReceiptScanDraftStore) : View
     }
 
     /**
+     * Abre en la revisión un ticket que ya leyó el NAS: no gasta otra lectura. Sigue en la bandeja
+     * hasta guardarlo, así que salir de la revisión no lo pierde. Si la foto no llega a tiempo se
+     * revisa sin ella: hay una copia en la carpeta del NAS.
+     */
+    fun openInboxTicket(context: Context, ticket: InboxTicket, notice: String?, aliases: Map<String, ProductAlias>) {
+        if (_scanning.value || _draft.value != null) return
+        _scanning.value = true
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            try {
+                val photo = try {
+                    withTimeoutOrNull(INBOX_PHOTO_TIMEOUT_MS) { inboxRepository.downloadPhoto(appContext, ticket.id) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                _draft.value = receiptScanDraft(
+                    ticket.toParsedReceipt(), photo?.toString(), notice, aliases, inboxId = ticket.id
+                )
+            } finally {
+                _scanning.value = false
+            }
+        }
+    }
+
+    /**
+     * Quita un ticket de la bandeja (guardado o descartado). Sin esperar: sin red, Firestore lo borra
+     * en local al momento y en el servidor cuando vuelve la conexión.
+     */
+    fun removeInboxTicket(id: String) {
+        viewModelScope.launch {
+            try {
+                inboxRepository.delete(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Sigue en la bandeja y se puede volver a quitar; el listener lo enseña.
+            }
+        }
+    }
+
+    /**
      * Vuelve a leer con Gemini la foto del borrador cuando la lectura falló (cuota, saturación, red):
      * así no hace falta repetir la foto ni salir y volver a entrar. Lo leído y corregido con el OCR
      * clásico se sustituye por la nueva lectura; si Gemini vuelve a fallar, queda otra vez el OCR.
@@ -171,6 +232,7 @@ class ReceiptScanViewModel(private val draftStore: ReceiptScanDraftStore) : View
         viewModelScope.launch {
             try {
                 if (save(draft.toParsedReceipt(), draft.photoUri?.let(Uri::parse), draft.aliasesToSave())) {
+                    draft.inboxId?.let(::removeInboxTicket)
                     _draft.value = null
                 } else {
                     _saveFailed.value = true

@@ -63,7 +63,9 @@ data class ReceiptScanDraft(
     /** Aviso de cómo fue la lectura (Gemini falló, OCR vacío…), que se muestra en la revisión. */
     val notice: String? = null,
     /** Gemini no pudo leer el ticket (se usó el OCR clásico): la revisión ofrece reintentarlo con la misma foto. */
-    val geminiFailed: Boolean = false
+    val geminiFailed: Boolean = false,
+    /** Id en la bandeja del NAS si viene de la carpeta compartida: al guardarlo se quita de allí. */
+    val inboxId: String? = null
 ) {
     /** Lo que se guarda: sin líneas sin nombre ni precios ilegibles, y una cantidad ilegible cuenta como 1. */
     fun toParsedReceipt(): ParsedReceipt = ParsedReceipt(
@@ -102,7 +104,8 @@ fun receiptScanDraft(
     photoUri: String?,
     notice: String?,
     aliases: Map<String, ProductAlias> = emptyMap(),
-    geminiFailed: Boolean = false
+    geminiFailed: Boolean = false,
+    inboxId: String? = null
 ): ReceiptScanDraft = ReceiptScanDraft(
     store = parsed.store.orEmpty(),
     dateMillis = parsed.date?.time,
@@ -130,7 +133,8 @@ fun receiptScanDraft(
     },
     photoUri = photoUri,
     notice = notice,
-    geminiFailed = geminiFailed
+    geminiFailed = geminiFailed,
+    inboxId = inboxId
 )
 
 private val gson = Gson()
