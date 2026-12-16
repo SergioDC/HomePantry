@@ -14,6 +14,12 @@ const MAX_BAD_ANSWERS = 3;
 const KEY_WAIT_MS = 60 * 60_000;
 
 /** Id de la foto por su contenido: la misma foto copiada dos veces, aun con otro nombre, es la misma. */
+/**
+ * La app siempre manda JPEG. Cualquiera con el código de casa puede escribir en la cola, así que a la
+ * carpeta del NAS solo llegan bytes que empiezan como un JPEG.
+ */
+const isJpeg = (data) => data instanceof Uint8Array && data.length > 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+
 export const photoId = (buffer) => createHash("sha256").update(buffer).digest("hex").slice(0, 12);
 
 export class Processor {
@@ -34,7 +40,7 @@ export class Processor {
    * Deja en la carpeta lo que se mandó desde la app, y desde ahí es una foto más. Primero el fichero
    * completo y después se borra de la cola: si se corta entre medias, no se pierde. No se escribe si
    * ya está en la carpeta (así sigue estable aunque no se haya podido borrar de la cola) ni si ya se
-   * leyó (si no, iría a `errores` como repetida). Lo que no trae foto se borra sin más. Cada documento
+   * leyó (si no, iría a `errores` como repetida). Lo que no trae un JPEG se borra sin más. Cada documento
    * va por su cuenta: uno que falle no frena a los demás, y un fallo de Firestore no frena la carpeta.
    */
   async #drainUploads() {
@@ -48,7 +54,7 @@ export class Processor {
     }
     for (const { id, jpeg } of queued) {
       try {
-        if (jpeg && !(await this.#archived(photoId(jpeg)))) {
+        if (isJpeg(jpeg) && !(await this.#archived(photoId(jpeg)))) {
           const target = join(this.dir, `app_${id}.jpg`);
           if (!(await stat(target).catch(() => null))) {
             const tmp = join(this.dir, `.app_${id}.tmp`);

@@ -178,12 +178,20 @@ test("de la cola se borra lo que no trae foto y lo que ya se había leído, sin 
   assert.equal((await tree()).filter((f) => !f.startsWith("procesados/")).length, 0);
 });
 
-test("un documento de la cola que falla no frena a los demás", async () => {
-  const q = queue([["mala", "no son bytes"], ["buena", await photo()]]);
-  const writes = q.list;
-  q.list = async () => (await writes()).map((u) => (u.id === "mala" ? { ...u, jpeg: { roto: true } } : u));
+test("de la cola solo se escriben JPEG: lo demás se borra sin tocar la carpeta", async () => {
+  const q = queue([["texto", Buffer.from("#!/bin/sh\necho hola")], ["png", await sharp({ create: { width: 10, height: 10, channels: 3, background: "#fff" } }).png().toBuffer()], ["jpeg", await photo()]]);
   await make(good, {}, q).tick();
-  assert.deepEqual(await tree(), ["app_buena.jpg"]);
+  assert.equal(q.map.size, 0);
+  assert.deepEqual(await tree(), ["app_jpeg.jpg"]);
+});
+
+test("un documento de la cola que falla no frena a los demás", async () => {
+  const q = queue([["mala", await photo("#000")], ["buena", await photo()]]);
+  const remove = q.remove;
+  q.remove = async (id) => { if (id === "mala") throw new Error("sin red"); return remove(id); };
+  await make(good, {}, q).tick();
+  assert.deepEqual(await tree(), ["app_buena.jpg", "app_mala.jpg"]);
+  assert.deepEqual([...q.map.keys()], ["mala"]);
   assert.ok(logs.some((l) => l.startsWith("ERROR")));
 });
 
