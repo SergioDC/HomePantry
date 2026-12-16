@@ -84,6 +84,7 @@ import com.homepantry.app.data.purchasesOfStore
 import com.homepantry.app.data.spendByStore
 import com.homepantry.app.data.storeOverview
 import com.homepantry.app.data.storeShares
+import com.homepantry.app.data.totalMismatch
 import com.homepantry.app.data.ticketsByMonth
 import com.homepantry.app.ui.AppViewModel
 import com.homepantry.app.ui.ReceiptScanMessages
@@ -95,6 +96,7 @@ import com.homepantry.app.ui.components.MonthHeader
 import com.homepantry.app.ui.components.SpendHeaderCard
 import com.homepantry.app.ui.components.SpendSectionTitle
 import com.homepantry.app.ui.components.StripedCard
+import com.homepantry.app.ui.components.colorForNewTicket
 import com.homepantry.app.ui.components.colorOf
 import com.homepantry.app.ui.components.euros
 import com.homepantry.app.ui.components.rememberStoreColors
@@ -123,6 +125,9 @@ private const val ALL_MONTHS = "all"
  * cada uno con su cabecera, para compararlos sin ir uno a uno; el mes elegido se mantiene
  * al cambiar de súper.
  */
+/** Fotos por envío a la carpeta compartida: cada una pesa hasta 900 KB en la cola de Firestore. */
+private const val SEND_FOLDER_MAX_PHOTOS = 20
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
 @Composable
 fun PurchaseHistoryScreen(
@@ -147,7 +152,14 @@ fun PurchaseHistoryScreen(
     val reviewDraft by scanViewModel.draft.collectAsState()
     val savingTicket by scanViewModel.saving.collectAsState()
     val saveFailed by scanViewModel.saveFailed.collectAsState()
+    val inbox by scanViewModel.inbox.collectAsState()
+    var showInbox by rememberSaveable { mutableStateOf(false) }
     var showScanDialog by remember { mutableStateOf(false) }
+    var showSendDialog by remember { mutableStateOf(false) }
+    // Si la foto de la cámara va a la carpeta compartida en vez de leerse aquí. Guardado como la Uri:
+    // la cámara puede recrear la actividad.
+    var captureForFolder by rememberSaveable { mutableStateOf(false) }
+    val sentToFolder by scanViewModel.sentToFolder.collectAsState()
     var confirmLeaveWhileReading by remember { mutableStateOf(false) }
 
     fun scanMessages() = ReceiptScanMessages(
@@ -175,7 +187,7 @@ fun PurchaseHistoryScreen(
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val uri = pendingCaptureUri
         if (success && uri != null) {
-            processReceiptUri(uri)
+            if (captureForFolder) scanViewModel.sendToSharedFolder(context, listOf(uri)) else processReceiptUri(uri)
         } else if (success && uri == null) {
             // La captura de cámara sobrevivió (foto en cacheDir) pero el estado
             // en memoria con su Uri se perdió (recreación de actividad o proceso
@@ -205,6 +217,30 @@ fun PurchaseHistoryScreen(
         if (uri != null) {
             processReceiptUri(uri)
         }
+    }
+
+    // Para la carpeta compartida se pueden elegir varias: no hay que esperar a que se lea cada una.
+    val pickManyForFolder = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(SEND_FOLDER_MAX_PHOTOS)
+    ) { uris -> scanViewModel.sendToSharedFolder(context, uris) }
+
+    fun openCamera(forFolder: Boolean) {
+        captureForFolder = forFolder
+        if (cameraPermissionState.status.isGranted) {
+            launchCamera()
+        } else {
+            cameraPermissionState.launchPermissionRequest()
+        }
+    }
+
+    LaunchedEffect(sentToFolder) {
+        val result = sentToFolder ?: return@LaunchedEffect
+        scanViewModel.clearSentToFolder()
+        val message = listOfNotNull(
+            result.sent.takeIf { it > 0 }?.let { resources.getQuantityString(R.plurals.send_folder_sent, it, it) },
+            result.failed.takeIf { it > 0 }?.let { resources.getQuantityString(R.plurals.send_folder_failed, it, it) }
+        ).joinToString(". ")
+        if (message.isNotEmpty()) snackbarHostState.showSnackbar(message)
     }
 
     LaunchedEffect(state.error) {
@@ -241,7 +277,14 @@ fun PurchaseHistoryScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) { Snackbar(it) } }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (inbox.isNotEmpty() && !processingOcr) {
+                TicketInboxBanner(
+                    count = inbox.size,
+                    onClick = { showInbox = true },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
             when {
                 processingOcr -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -264,30 +307,77 @@ fun PurchaseHistoryScreen(
     }
 
     if (showScanDialog) {
+        // Escanear lee el ticket ahora con la clave del móvil; mandarlo a la carpeta lo deja para el NAS.
         AlertDialog(
             onDismissRequest = { showScanDialog = false },
-            title = { Text(stringResource(R.string.purchase_history_scan_dialog_title)) },
-            text = null,
+            title = { Text(stringResource(R.string.purchase_history_add_dialog_title)) },
+            text = {
+                Column {
+                    TextButton(onClick = {
+                        showScanDialog = false
+                        openCamera(forFolder = false)
+                    }) { Text(stringResource(R.string.purchase_history_add_scan_camera)) }
+                    TextButton(onClick = {
+                        showScanDialog = false
+                        pickFromGallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }) { Text(stringResource(R.string.purchase_history_add_scan_gallery)) }
+                    TextButton(onClick = {
+                        showScanDialog = false
+                        showSendDialog = true
+                    }) { Text(stringResource(R.string.purchase_history_add_send_folder)) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showScanDialog = false }) {
+                    Text(stringResource(R.string.menu_cancel))
+                }
+            }
+        )
+    }
+
+    if (showSendDialog) {
+        AlertDialog(
+            onDismissRequest = { showSendDialog = false },
+            title = { Text(stringResource(R.string.purchase_history_add_send_folder)) },
+            text = { Text(stringResource(R.string.send_folder_dialog_text)) },
             confirmButton = {
                 TextButton(onClick = {
-                    showScanDialog = false
-                    if (cameraPermissionState.status.isGranted) {
-                        launchCamera()
-                    } else {
-                        cameraPermissionState.launchPermissionRequest()
-                    }
+                    showSendDialog = false
+                    openCamera(forFolder = true)
                 }) {
                     Text(stringResource(R.string.purchase_history_scan_dialog_camera))
                 }
             },
             dismissButton = {
                 TextButton(onClick = {
-                    showScanDialog = false
-                    pickFromGallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    showSendDialog = false
+                    pickManyForFolder.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }) {
                     Text(stringResource(R.string.purchase_history_scan_dialog_gallery))
                 }
             }
+        )
+    }
+
+    // Al vaciarse se cierra: si no, se abriría sola cuando el NAS dejara el siguiente ticket.
+    LaunchedEffect(inbox.isEmpty()) { if (inbox.isEmpty()) showInbox = false }
+    if (showInbox && inbox.isNotEmpty()) {
+        val storeColors = rememberStoreColors(state.purchaseTickets)
+        TicketInboxSheet(
+            tickets = inbox,
+            colorOf = storeColors::colorForNewTicket,
+            onOpen = { ticket ->
+                showInbox = false
+                val printed = ticket.total
+                val notice = if (printed != null && ticket.totalMismatch()) {
+                    resources.getString(R.string.ticket_inbox_mismatch_notice, euros(printed))
+                } else {
+                    null
+                }
+                scanViewModel.openInboxTicket(context, ticket, notice, state.productAliases)
+            },
+            onDelete = { scanViewModel.removeInboxTicket(it.id) },
+            onDismiss = { showInbox = false }
         )
     }
 

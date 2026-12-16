@@ -1,0 +1,30 @@
+# Lo lanza cada 30 min el Programador de tareas de DSM con `docker compose run --rm`: una ejecución y
+# termina, así no ocupa memoria entre medias. No uses `up -d`. Ver README.md de esta carpeta.
+services:
+  snhome-tickets:
+    build: .
+    image: snhome-tickets:latest
+    command: ["node", "src/index.mjs", "--once"]
+    restart: "no"
+    # Usuario de DSM con permiso de lectura y escritura en la carpeta de tickets (ver README).
+    user: "${PUID:-1026}:${PGID:-100}"
+    read_only: true
+    environment:
+      TZ: Europe/Madrid
+      HOUSEHOLD_CODE: ${HOUSEHOLD_CODE:?Falta HOUSEHOLD_CODE en .env}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Falta GEMINI_API_KEY en .env}
+      GEMINI_MODELS: ${GEMINI_MODELS:-}
+      PAUSE_SECONDS: ${PAUSE_SECONDS:-}
+      POLL_SECONDS: ${POLL_SECONDS:-}
+      FIREBASE_SERVICE_ACCOUNT_FILE: /secrets/sa.json
+      TICKETS_DIR: /tickets
+    volumes:
+      - ./secrets/sa.json:/secrets/sa.json:ro
+      - ${TICKETS_PATH:?Falta TICKETS_PATH en .env}:/tickets
+    # Sin `cpus`: el kernel de DSM no soporta CFS y el contenedor no arrancaría.
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
