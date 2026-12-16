@@ -6,6 +6,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.homepantry.app.data.GeminiApiKeyStore
+import com.homepantry.app.data.ImageCompressor
 import com.homepantry.app.data.InboxTicket
 import com.homepantry.app.data.ParsedReceipt
 import com.homepantry.app.data.ReceiptScanDraft
@@ -20,6 +21,7 @@ import com.homepantry.app.data.TicketInboxRepository
 import com.homepantry.app.data.toParsedReceipt
 import java.util.Date
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,10 +32,14 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Espera máxima a la foto de un ticket de la bandeja: sin red, Firestore no llega a contestar. */
 private const val INBOX_PHOTO_TIMEOUT_MS = 10_000L
+
+/** Resultado de mandar fotos a la carpeta compartida, para el aviso de Gastos. */
+data class SentToFolder(val sent: Int, val failed: Int)
 
 /** Textos (ya resueltos) de los avisos de la lectura del ticket. */
 data class ReceiptScanMessages(
@@ -59,6 +65,52 @@ class ReceiptScanViewModel(
     val inbox: StateFlow<List<InboxTicket>> = inboxRepository.observeTickets()
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _sentToFolder = MutableStateFlow<SentToFolder?>(null)
+    val sentToFolder: StateFlow<SentToFolder?> = _sentToFolder.asStateFlow()
+
+    /**
+     * Manda las fotos a la carpeta compartida a través de la cola de Firestore, sin leerlas: las lee
+     * el NAS con su clave en la siguiente ejecución y aparecen en la bandeja. Una foto que no se puede
+     * abrir o no cabe se cuenta como fallida y no para las demás.
+     */
+    fun sendToSharedFolder(context: Context, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            var sent = 0
+            var failed = 0
+            for (uri in uris) {
+                val jpeg = try {
+                    withContext(Dispatchers.Default) { ImageCompressor.compressForUpload(appContext, uri) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                } catch (e: OutOfMemoryError) {
+                    // Una foto enorme no debe tumbar la app: cuenta como fallida y se sigue con las demás.
+                    null
+                }
+                if (jpeg == null) {
+                    failed++
+                    continue
+                }
+                try {
+                    inboxRepository.queueUpload(jpeg)
+                    sent++
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failed++
+                }
+            }
+            _sentToFolder.value = SentToFolder(sent, failed)
+        }
+    }
+
+    fun clearSentToFolder() {
+        _sentToFolder.value = null
+    }
 
     private val _scanning = MutableStateFlow(false)
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()

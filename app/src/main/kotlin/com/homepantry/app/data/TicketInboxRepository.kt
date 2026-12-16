@@ -3,6 +3,8 @@ package com.homepantry.app.data
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.google.firebase.firestore.Blob
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import java.io.File
@@ -22,6 +24,16 @@ class TicketInboxRepository(
     private fun tickets() = household().collection("ticketInbox")
     // Aparte para que escuchar la bandeja no descargue todas las fotos.
     private fun photos() = household().collection("ticketInboxPhotos")
+    // Fotos mandadas a la carpeta compartida: el NAS las saca de aquí a la carpeta en cada ejecución.
+    private fun uploads() = household().collection("ticketUploads")
+
+    /**
+     * Deja la foto en la cola para el NAS. Sin esperar al servidor: sin red, Firestore la guarda en
+     * el móvil y la sube al volver la conexión, así que se puede mandar desde la tienda.
+     */
+    fun queueUpload(jpeg: ByteArray) {
+        uploads().document().set(mapOf("jpeg" to Blob.fromBytes(jpeg), "createdAt" to FieldValue.serverTimestamp()))
+    }
 
     /** Los más antiguos primero: es el orden en que se dejaron en la carpeta. */
     fun observeTickets(): Flow<List<InboxTicket>> = callbackFlow {

@@ -61,6 +61,7 @@ const db = getFirestore();
 const household = db.collection("households").doc(code);
 const tickets = household.collection("ticketInbox");
 const photos = household.collection("ticketInboxPhotos");
+const queued = household.collection("ticketUploads");
 
 const inbox = {
   async get(id) {
@@ -73,6 +74,21 @@ const inbox = {
     batch.set(photos.doc(id), { jpeg });
     batch.set(tickets.doc(id), { ...ticket, createdAt: FieldValue.serverTimestamp() });
     await batch.commit();
+  },
+};
+
+/**
+ * Fotos mandadas desde la app. Como mucho 50 por pasada (cada una por debajo de 1 MiB) para no
+ * cargar de golpe en memoria una tanda enorme; el resto entra en la siguiente.
+ */
+const uploads = {
+  async list() {
+    // Sin orderBy: dejaría fuera los documentos sin `createdAt`, que se quedarían para siempre.
+    const snapshot = await queued.limit(50).get();
+    return snapshot.docs.map((d) => ({ id: d.id, jpeg: d.get("jpeg") ?? null }));
+  },
+  async remove(id) {
+    await queued.doc(id).delete();
   },
 };
 
@@ -95,7 +111,7 @@ if (process.argv.includes("--check")) {
 
 const pool = new ModelPool(models);
 const processor = new Processor({
-  dir, inbox, log, pauseMs, read: (jpeg) => readTicket({ apiKey, pool, jpeg }),
+  dir, inbox, uploads, log, pauseMs, read: (jpeg) => readTicket({ apiKey, pool, jpeg }),
 });
 
 for (const signal of ["SIGTERM", "SIGINT"]) {

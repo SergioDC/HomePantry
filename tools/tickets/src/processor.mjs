@@ -20,13 +20,47 @@ export class Processor {
   /**
    * @param inbox  `{ get(id), add(id, ticket, jpeg) }`; `get` devuelve null si no está
    * @param read   `(jpeg) => { payload, model } | { waitUntil, reason }`
+   * @param uploads  `{ list(), remove(id) }`: fotos mandadas desde la app (`ticketUploads`). Opcional.
    */
-  constructor({ dir, inbox, read, log, pauseMs = 0, clock = () => new Date(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-    Object.assign(this, { dir, inbox, read, log, pauseMs, clock, sleep });
+  constructor({ dir, inbox, read, log, uploads = null, pauseMs = 0, clock = () => new Date(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+    Object.assign(this, { dir, inbox, read, log, uploads, pauseMs, clock, sleep });
     this.seen = new Map();
     this.badAnswers = new Map();
     this.pausedUntil = new Date(0);
     this.stopped = false;
+  }
+
+  /**
+   * Deja en la carpeta lo que se mandó desde la app, y desde ahí es una foto más. Primero el fichero
+   * completo y después se borra de la cola: si se corta entre medias, no se pierde. No se escribe si
+   * ya está en la carpeta (así sigue estable aunque no se haya podido borrar de la cola) ni si ya se
+   * leyó (si no, iría a `errores` como repetida). Lo que no trae foto se borra sin más. Cada documento
+   * va por su cuenta: uno que falle no frena a los demás, y un fallo de Firestore no frena la carpeta.
+   */
+  async #drainUploads() {
+    if (!this.uploads) return;
+    let queued;
+    try {
+      queued = await this.uploads.list();
+    } catch (e) {
+      this.log(`ERROR al leer la cola de la app: ${e?.code ?? e?.name ?? "Error"}; se sigue con la carpeta`);
+      return;
+    }
+    for (const { id, jpeg } of queued) {
+      try {
+        if (jpeg && !(await this.#archived(photoId(jpeg)))) {
+          const target = join(this.dir, `app_${id}.jpg`);
+          if (!(await stat(target).catch(() => null))) {
+            const tmp = join(this.dir, `.app_${id}.tmp`);
+            await writeFile(tmp, jpeg);
+            await rename(tmp, target);
+          }
+        }
+        await this.uploads.remove(id);
+      } catch (e) {
+        this.log(`ERROR con una foto de la cola de la app: ${e?.code ?? e?.name ?? "Error"}; se reintenta en la siguiente pasada`);
+      }
+    }
   }
 
   async #list() {
@@ -41,6 +75,7 @@ export class Processor {
 
   /** Una pasada. Devuelve cuántas se han leído, apartado y siguen esperando. */
   async tick() {
+    await this.#drainUploads();
     const files = await this.#list();
     const ready = stableFiles(files, this.seen);
     this.seen = new Map(files.map((f) => [f.name, f]));

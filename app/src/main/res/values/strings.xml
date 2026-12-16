@@ -225,9 +225,21 @@
     <string name="ticket_inbox_delete_text">No se guardará en Gastos. La foto seguirá en la carpeta del NAS, en «procesados».</string>
     <string name="ticket_inbox_delete_confirm">Descartar</string>
     <string name="ticket_inbox_discard_text">El ticket seguirá en la bandeja, pero se perderá lo que hayas corregido.</string>
-    <string name="purchase_history_scan_dialog_title">Escanear ticket</string>
     <string name="purchase_history_scan_dialog_camera">Sacar foto</string>
     <string name="purchase_history_scan_dialog_gallery">Elegir de galería</string>
+    <string name="purchase_history_add_dialog_title">Añadir ticket</string>
+    <string name="purchase_history_add_scan_camera">Escanear con la cámara</string>
+    <string name="purchase_history_add_scan_gallery">Escanear desde la galería</string>
+    <string name="purchase_history_add_send_folder">Mandar a la carpeta compartida</string>
+    <string name="send_folder_dialog_text">Se leerán en el NAS y aparecerán en «Tickets por revisar» en menos de una hora. Sin conexión, se mandan al volver.</string>
+    <plurals name="send_folder_sent">
+        <item quantity="one">%d foto mandada a la carpeta compartida</item>
+        <item quantity="other">%d fotos mandadas a la carpeta compartida</item>
+    </plurals>
+    <plurals name="send_folder_failed">
+        <item quantity="one">No se ha podido mandar %d foto: no se puede abrir o es demasiado grande</item>
+        <item quantity="other">No se han podido mandar %d fotos: no se pueden abrir o son demasiado grandes</item>
+    </plurals>
 
     <!-- PurchaseDetailScreen -->
     <string name="purchase_detail_not_found">No se encontró el producto</string>

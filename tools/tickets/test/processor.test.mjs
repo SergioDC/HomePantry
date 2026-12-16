@@ -18,14 +18,17 @@ beforeEach(async () => {
   docs = new Map();
   reads = 0;
   now = new Date("2026-12-16T12:00:00Z");
+  logs = [];
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
 const photo = (color = "#fff") => sharp({ create: { width: 300, height: 600, channels: 3, background: color } }).jpeg().toBuffer();
 const good = { payload: { store: "Lidl", date: "2026-11-30", total: 1, products: [{ name: "PAN", price: 1 }] }, model: "a" };
-const make = (reply = good, inbox = {}) => new Processor({
+let logs;
+const make = (reply = good, inbox = {}, uploads = null) => new Processor({
   dir,
-  log: () => {},
+  uploads,
+  log: (msg) => logs.push(msg),
   clock: () => now,
   inbox: { get: async (id) => docs.get(id) ?? null, add: async (id, t, jpeg) => { docs.set(id, { ...t, jpeg }); }, ...inbox },
   read: async () => { reads++; return typeof reply === "function" ? reply() : reply; },
@@ -128,6 +131,60 @@ test("desde el cron, sin cuota no se insiste hasta la siguiente ejecución", asy
   const p = make({ waitUntil: new Date("2026-12-17T08:00:00Z"), reason: "cuota" });
   assert.deepEqual(await p.runOnce(0), { read: 0, failed: 0, waiting: 1 });
   assert.equal(reads, 1);
+});
+
+/** La cola de `ticketUploads` simulada: un Map de id a bytes. */
+const queue = (entries, { removeFails = false } = {}) => {
+  const map = new Map(entries);
+  return {
+    map,
+    list: async () => [...map].map(([id, jpeg]) => ({ id, jpeg })),
+    remove: async (id) => { if (removeFails) throw new Error("sin red"); map.delete(id); },
+  };
+};
+
+test("lo mandado desde la app pasa a la carpeta y se lee como cualquier otra foto", async () => {
+  const q = queue([["abc", await photo()]]);
+  assert.deepEqual(await make(good, {}, q).runOnce(0), { read: 1, failed: 0, waiting: 0 });
+  assert.equal(q.map.size, 0);
+  assert.equal(docs.size, 1);
+  assert.match((await tree())[0], /^procesados\/2026-11\//);
+});
+
+test("si la cola falla, se sigue con la carpeta", async () => {
+  await writeFile(join(dir, "a.jpg"), await photo());
+  const q = { list: async () => { throw new Error("sin red"); }, remove: async () => {} };
+  assert.equal((await make(good, {}, q).runOnce(0)).read, 1);
+  assert.ok(logs.some((l) => l.startsWith("ERROR")));
+});
+
+test("si no se puede borrar de la cola, el fichero no se reescribe y se lee igual", async () => {
+  const q = queue([["abc", await photo()]], { removeFails: true });
+  const p = make(good, {}, q);
+  await p.tick();
+  assert.deepEqual(await tree(), ["app_abc.jpg"]);
+  assert.equal((await p.tick()).read, 1, "no se ha tocado entre pasadas, así que está estable");
+  assert.equal(q.map.size, 1);
+});
+
+test("de la cola se borra lo que no trae foto y lo que ya se había leído, sin escribirlo", async () => {
+  const original = await photo();
+  const p = make();
+  await writeFile(join(dir, "a.jpg"), original);
+  await twice(p);
+  const q = queue([["sinfoto", null], ["repetida", original]]);
+  await make(good, {}, q).tick();
+  assert.equal(q.map.size, 0);
+  assert.equal((await tree()).filter((f) => !f.startsWith("procesados/")).length, 0);
+});
+
+test("un documento de la cola que falla no frena a los demás", async () => {
+  const q = queue([["mala", "no son bytes"], ["buena", await photo()]]);
+  const writes = q.list;
+  q.list = async () => (await writes()).map((u) => (u.id === "mala" ? { ...u, jpeg: { roto: true } } : u));
+  await make(good, {}, q).tick();
+  assert.deepEqual(await tree(), ["app_buena.jpg"]);
+  assert.ok(logs.some((l) => l.startsWith("ERROR")));
 });
 
 test("las fotos se enderezan, se reducen y pierden los metadatos", async () => {
