@@ -3,8 +3,10 @@
 // Vigila una carpeta compartida. Cada foto se lee con Gemini mientras quede cuota gratuita y deja un
 // ticket pendiente de revisar en Firestore; la foto pasa, comprimida, a `procesados/AAAA-MM`.
 //
-// Uso: node src/index.mjs [--check]
+// Uso: node src/index.mjs [--check | --once]
 //   --check  comprueba carpeta, permisos, Firestore y clave, y termina. No lee ninguna foto.
+//   --once   una ejecución y termina: es lo que lanza el programador de tareas del NAS cada 30 min.
+//            Sin opción se queda en marcha y mira la carpeta cada POLL_SECONDS.
 //
 // Variables: HOUSEHOLD_CODE, FIREBASE_SERVICE_ACCOUNT_FILE, GEMINI_API_KEY, TICKETS_DIR y,
 // opcionales, GEMINI_MODELS, PAUSE_SECONDS y POLL_SECONDS.
@@ -103,6 +105,18 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
     log("parado");
     process.exit(0);
   });
+}
+
+if (process.argv.includes("--once")) {
+  // POLL_SECONDS aquí es la espera entre las dos miradas: lo que puede tardar en copiarse una foto.
+  try {
+    const { read, failed, waiting } = await processor.runOnce(pollMs);
+    log(`leídos: ${read}, apartados: ${failed}, en espera: ${waiting}`);
+    process.exit(0);
+  } catch (e) {
+    log(`ERROR ${safeError(e)}`);
+    process.exit(1);
+  }
 }
 
 log(`lector de tickets en marcha (${models.length} modelos)`);

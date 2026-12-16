@@ -111,6 +111,25 @@ test("una clave mala no aparta fotos; tres respuestas ilegibles sí", async () =
   assert.equal((await p.tick()).failed, 1);
 });
 
+test("una ejecución desde el cron mira dos veces y lee las fotos que no han cambiado", async () => {
+  await writeFile(join(dir, "a.jpg"), await photo());
+  assert.deepEqual(await make().runOnce(0), { read: 1, failed: 0, waiting: 0 });
+  assert.equal(docs.size, 1);
+});
+
+test("desde el cron, las tres respuestas ilegibles caben en una sola ejecución", async () => {
+  await writeFile(join(dir, "a.jpg"), await photo());
+  assert.deepEqual(await make({ payload: null, model: "a" }).runOnce(0), { read: 0, failed: 1, waiting: 0 });
+  assert.equal(reads, 3);
+});
+
+test("desde el cron, sin cuota no se insiste hasta la siguiente ejecución", async () => {
+  await writeFile(join(dir, "a.jpg"), await photo());
+  const p = make({ waitUntil: new Date("2026-12-17T08:00:00Z"), reason: "cuota" });
+  assert.deepEqual(await p.runOnce(0), { read: 0, failed: 0, waiting: 1 });
+  assert.equal(reads, 1);
+});
+
 test("las fotos se enderezan, se reducen y pierden los metadatos", async () => {
   // Ruido: lo peor para comprimir. Tumbada por EXIF, como las de móvil.
   const raw = Buffer.from(Array.from({ length: 3000 * 2000 * 3 }, () => Math.random() * 256));

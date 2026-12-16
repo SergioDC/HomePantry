@@ -34,8 +34,11 @@ dejar las fotos en una carpeta de red y que se vayan leyendo solas según la cuo
 
 ## Flujo
 
-1. Cada 30 s mira la carpeta. Una foto se coge cuando no ha cambiado entre dos pasadas (las copias por
-   red tardan), de la más antigua a la más nueva.
+1. El Programador de tareas de DSM lanza una ejecución cada 30 min (`--once`, con `flock` para que no
+   se solapen) y termina: entre medias no ocupa memoria. Cada ejecución mira la carpeta dos veces con
+   30 s entre medias, y una foto se coge si no ha cambiado (las copias por red tardan), de la más
+   antigua a la más nueva. Una foto tarda como mucho 30 min en aparecer en la app (60 si se estaba
+   copiando durante una ejecución).
 2. Su id es el hash del contenido. Si ya está en `procesados`, va a `errores` sin gastar cuota.
 3. Se endereza, se reduce a 2000 px y se manda a Gemini con el mismo prompt que la app (un test
    comprueba que no se separen) más el total impreso.
@@ -46,6 +49,10 @@ dejar las fotos en una carpeta de red y que se vayan leyendo solas según la cuo
 ## Cuota
 
 Google no publica las cifras de la cuota gratuita, así que no se fija un número: se interpreta el 429.
+
+Las esperas solo duran lo que dura una ejecución: la siguiente lo vuelve a intentar, y con la cuota
+agotada eso cuesta una llamada rechazada por modelo cada 30 min, sin cobrar. Las 3 respuestas
+ilegibles se cuentan dentro de una misma ejecución, que repite la pasada hasta 3 veces.
 
 | Respuesta | Qué se hace |
 |---|---|

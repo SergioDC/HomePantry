@@ -1,10 +1,11 @@
-# Proyecto de Container Manager (DSM 7.2+). Ver README.md de esta carpeta.
+# Lo lanza cada 30 min el Programador de tareas de DSM con `docker compose run --rm`: una ejecución y
+# termina, así no ocupa memoria entre medias. No uses `up -d`. Ver README.md de esta carpeta.
 services:
   snhome-tickets:
     build: .
     image: snhome-tickets:latest
-    container_name: snhome-tickets
-    restart: unless-stopped
+    command: ["node", "src/index.mjs", "--once"]
+    restart: "no"
     # Usuario de DSM con permiso de lectura y escritura en la carpeta de tickets (ver README).
     user: "${PUID:-1026}:${PGID:-100}"
     read_only: true

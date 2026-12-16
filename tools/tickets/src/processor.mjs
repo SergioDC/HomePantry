@@ -64,6 +64,26 @@ export class Processor {
     return result;
   }
 
+  /**
+   * Una ejecución completa para lanzarla desde el programador de tareas del NAS, sin nada en memoria
+   * entre ejecuciones. La primera pasada solo mira: una foto se coge si no ha cambiado tras `waitMs`.
+   * Repite mientras haya respuestas ilegibles, para que los 3 intentos quepan en una ejecución; si no,
+   * se olvidarían y la foto se leería cada vez sin llegar nunca a `errores`.
+   */
+  async runOnce(waitMs) {
+    await this.tick();
+    const total = { read: 0, failed: 0, waiting: 0 };
+    for (let i = 0; i < MAX_BAD_ANSWERS && !this.stopped; i++) {
+      await this.sleep(waitMs);
+      const { read, failed, waiting } = await this.tick();
+      total.read += read;
+      total.failed += failed;
+      total.waiting = waiting;
+      if (this.badAnswers.size === 0 || this.clock() < this.pausedUntil) break;
+    }
+    return total;
+  }
+
   async #process(name) {
     const path = join(this.dir, name);
     const original = await readFile(path);
