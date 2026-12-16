@@ -79,8 +79,18 @@ la cuenta de servicio. Las reglas actuales ya cubren las dos colecciones.
 - El borrador lleva `inboxId`. Al guardar se quita de la bandeja; al salir sin guardar, sigue en ella.
 - La foto se descarga a un temporal y sigue el camino normal: se sube a Storage al guardar.
 
+## Comprobado (2026-12-16)
+
+- La app compila; la verificación completa pasa (tests, lint y `app-release.apk` de 5,6 MB).
+- Lectura real con la clave gratuita, desde Windows: 4 tickets leídos y archivados (126–152 KB cada
+  uno). Gemini tardó unos 3 min por foto. La foto repetida, un PDF y una foto que no es un ticket
+  fueron a `errores` con su motivo; solo esta última gastó una lectura.
+- En el DS224+: la imagen se construye, `--check` pasa y la tarea del Programador lee un ticket.
+  El contenedor usa unos 85 MiB mientras lee y nada entre ejecuciones.
+
 ## Pendiente de comprobar
 
-- Compilar la app y probarla en el S25 con el APK release.
-- Una lectura real con la clave gratuita: los tests simulan las respuestas de Gemini.
-- Construir la imagen y medir la memoria en el DS224+.
+- Probar la bandeja en el S25 con el APK release: revisar, guardar, descartar y que el escáner de
+  la cámara siga igual.
+- Que `flock` existe en DSM y evita dos ejecuciones a la vez.
+- Los avisos de cuota agotada y de Gemini saturado con la API real.
