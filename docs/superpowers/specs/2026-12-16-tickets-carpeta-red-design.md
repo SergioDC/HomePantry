@@ -87,10 +87,9 @@ la cuenta de servicio. Las reglas actuales ya cubren las dos colecciones.
   fueron a `errores` con su motivo; solo esta última gastó una lectura.
 - En el DS224+: la imagen se construye, `--check` pasa y la tarea del Programador lee un ticket.
   El contenedor usa unos 85 MiB mientras lee y nada entre ejecuciones.
+- La bandeja en el S25 con el APK release: revisar, guardar, descartar y el escáner de la cámara.
 
 ## Pendiente de comprobar
 
-- Probar la bandeja en el S25 con el APK release: revisar, guardar, descartar y que el escáner de
-  la cámara siga igual.
 - Que `flock` existe en DSM y evita dos ejecuciones a la vez.
 - Los avisos de cuota agotada y de Gemini saturado con la API real.
