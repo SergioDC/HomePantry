@@ -31,7 +31,7 @@ const make = (reply = good, inbox = {}) => new Processor({
   read: async () => { reads++; return typeof reply === "function" ? reply() : reply; },
 });
 const twice = async (p) => { await p.tick(); return p.tick(); };
-const tree = async () => (await readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(dir.length + 1)).sort();
+const tree = async () => (await readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(dir.length + 1).replaceAll("\\", "/")).sort(); // en Windows, join usa \
 
 test("una foto acaba en la bandeja y, comprimida, en procesados", async () => {
   const original = await photo();
