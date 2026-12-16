@@ -61,3 +61,9 @@ del Programador no cambia.
 - La opción va dentro del diálogo del botón de la cámara, no como icono nuevo en la barra superior.
 - 2000 px y 900 KB como tope.
 - No se enseña en la app la cola pendiente: el aviso al mandar basta.
+
+## Comprobado (2026-12-16)
+
+Una foto mandada desde Gastos en el S25 (APK release) pasa por la cola, el NAS la recoge con la tarea
+del Programador y aparece en «Tickets por revisar». Sin probar todavía: mandar sin conexión y una tanda
+de varias fotos de la galería.
